@@ -8,7 +8,28 @@ import sys
 from . import errors
 
 
+# The console is the default. A desktop front-end installs a delegate here; every prompt below then goes through it,
+# so no command needs to know whether it is talking to a terminal or a window.
+_ui = None
+
+
+def set_ui(value):
+    global _ui
+    _ui = value
+
+
+def clear_ui():
+    global _ui
+    _ui = None
+
+
+def current_ui():
+    return _ui
+
+
 def confirm_quit():
+    if _ui is not None:
+        return _ui.confirm('Are you sure you want to quit? [y/N] ', False)
     try:
         return input('Are you sure you want to quit? [y/N] ').strip().lower() in ('y', 'yes')
     except (KeyboardInterrupt, EOFError):
@@ -70,6 +91,8 @@ def read_windows_prompt(prompt, secret):
 
 
 def read_prompt(prompt, secret=False):
+    if _ui is not None:
+        return _ui.read(prompt, secret=secret)
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         # getpass hides what is typed at a terminal. Piped input shows nothing to hide, and on Windows getpass waits for
         # console keys that never come, so the answer is read like any other.
@@ -143,11 +166,15 @@ def read_prompt(prompt, secret=False):
 
 
 def ask(prompt, default=''):
+    if _ui is not None:
+        return _ui.ask(prompt, default)
     answer = read_prompt(prompt + (' [' + default + ']' if default else '') + ': ').strip()
     return answer or default
 
 
 def show(value):
+    if _ui is not None:
+        return _ui.show(value)
     print(json.dumps(value, indent=1, ensure_ascii=False))
 
 
