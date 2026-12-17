@@ -6,6 +6,7 @@ thread, and shows the printed output and prompts in Tk widgets.
 
 import argparse
 import ctypes
+import math
 import sys
 import threading
 import webbrowser
@@ -124,6 +125,51 @@ def bind_tree_scroll(widget, canvas):
 def sync_scrollregion(canvas):
     """Keep the scrollable area in step with the content inside it."""
     canvas.configure(scrollregion=canvas.bbox('all'))
+
+
+def build_action_rows():
+    """The 25 actions as presentation-only rows, in sidebar order."""
+    rows = []
+    for title, indices in MENU_GROUPS:
+        for index in indices:
+            rows.append({'section': title, 'label': menu.MENU[index][1],
+                         'command': menu.MENU[index][0], 'kind': 'menu', 'payload': index})
+    for spec in ADVANCED:
+        rows.append({'section': 'Lists & advanced', 'label': spec['label'],
+                     'command': spec['command'], 'kind': 'advanced', 'payload': spec})
+    return rows
+
+
+def filter_actions(rows, query):
+    """Filter by label or command; an empty query shows every action."""
+    text = str(query or '').strip().lower()
+    if not text:
+        return list(rows)
+    return [row for row in rows if text in (row['label'] + ' ' + row['command']).lower()]
+
+
+def round_rect_points(x1, y1, x2, y2, radius, steps=4):
+    """Coordinates of a rounded rectangle polygon, clockwise from the top right."""
+    corners = ((x2 - radius, y1 + radius, -90), (x2 - radius, y2 - radius, 0),
+               (x1 + radius, y2 - radius, 90), (x1 + radius, y1 + radius, 180))
+    points = []
+    for cx, cy, start in corners:
+        for step in range(steps + 1):
+            angle = math.radians(start + 90.0 * step / steps)
+            x = min(max(cx + radius * math.cos(angle), x1), x2)
+            y = min(max(cy + radius * math.sin(angle), y1), y2)
+            points.extend((x, y))
+    return points
+
+
+def next_index(current, delta, count):
+    """Wrap an index around a finite action list."""
+    return (current + delta) % count
+
+
+def output_font(monospace):
+    """The readable proportional face, or Menlo for aligned tables."""
+    return ('Menlo', 11) if monospace else ('Helvetica', 13)
 
 
 def field_specs(command):

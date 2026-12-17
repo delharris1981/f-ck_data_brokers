@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from fuck_data_brokers import gui
+from fuck_data_brokers import gui, menu
 
 
 class FakeWidget:
@@ -95,6 +95,39 @@ class SidebarScrollTests(unittest.TestCase):
         canvas = FakeCanvas()
         gui.sync_scrollregion(canvas)
         self.assertEqual(canvas.configured['scrollregion'], (0, 0, 330, 900))
+
+
+class CardHelperTests(unittest.TestCase):
+    def test_build_action_rows_covers_all_25_actions(self):
+        rows = gui.build_action_rows()
+        self.assertEqual(len(rows), 25)
+        self.assertEqual(rows[0]['label'], menu.MENU[0][1])
+        self.assertEqual(rows[-1]['command'], 'update-list')
+
+    def test_filter_actions_matches_labels_and_commands(self):
+        rows = gui.build_action_rows()
+        found = gui.filter_actions(rows, 'send')
+        self.assertTrue(any(r['command'] == 'send' for r in found))
+        self.assertTrue(all('send' in (r['label'] + r['command']).lower() for r in found))
+
+    def test_filter_actions_no_matches_returns_empty(self):
+        self.assertEqual(gui.filter_actions(gui.build_action_rows(), 'zzzz'), [])
+
+    def test_round_rect_points_stays_inside_bounds(self):
+        pts = gui.round_rect_points(0, 0, 100, 40, 8)
+        self.assertEqual(len(pts), 40)
+        self.assertGreaterEqual(min(pts[0::2]), 0)
+        self.assertLessEqual(max(pts[0::2]), 100)
+        self.assertGreaterEqual(min(pts[1::2]), 0)
+        self.assertLessEqual(max(pts[1::2]), 40)
+
+    def test_next_index_wraps_in_both_directions(self):
+        self.assertEqual(gui.next_index(0, -1, 25), 24)
+        self.assertEqual(gui.next_index(24, 1, 25), 0)
+
+    def test_output_font_monospace_uses_menlo(self):
+        self.assertEqual(gui.output_font(True), ('Menlo', 11))
+        self.assertEqual(gui.output_font(False), ('Helvetica', 13))
 
 
 if __name__ == '__main__':
