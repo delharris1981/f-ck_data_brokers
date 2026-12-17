@@ -8,10 +8,11 @@ import argparse
 import ctypes
 import math
 import sys
+import textwrap
 import threading
 import webbrowser
 from pathlib import Path
-from tkinter import BooleanVar, Button, Canvas, Scrollbar, StringVar, Tk, Toplevel, messagebox, simpledialog, ttk
+from tkinter import BooleanVar, Button, Canvas, Frame, Scrollbar, StringVar, Tk, Toplevel, messagebox, simpledialog, ttk
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
@@ -188,15 +189,16 @@ def output_font(monospace):
 
 def make_cards_scroller(parent, width):
     """A real, draggable vertical scrollbar beside a wheel-aware card canvas."""
-    frame = ttk.Frame(parent, width=width)
+    frame = Frame(parent, width=width)
     frame.pack_propagate(False)
-    scrollbar = Scrollbar(frame, orient='vertical', width=8)
+    scrollbar = Scrollbar(frame, orient='vertical', width=10, troughcolor='#DDE4EE',
+                          activebackground='#B9C7DA', highlightthickness=0)
     scrollbar.pack(side='right', fill='y')
-    canvas = Canvas(frame, width=width - 12, highlightthickness=0, bd=0, bg=WASH)
+    canvas = Canvas(frame, width=width - 14, highlightthickness=0, bd=0, bg=WASH)
     canvas.configure(yscrollcommand=scrollbar.set)
     scrollbar.configure(command=canvas.yview)
     canvas.pack(side='left', fill='both', expand=True)
-    canvas.configure(scrollregion=(0, 0, width - 12, 2000))
+    canvas.configure(scrollregion=(0, 0, width - 14, 2000))
     bind_sidebar_scroll(canvas, canvas)
     return frame, canvas, scrollbar
 
@@ -209,13 +211,20 @@ def draw_cards(canvas, rows, on_click):
     section = None
     for index, row in enumerate(rows):
         if row['section'] != section:
+            first_section = section is None
+            if not first_section:
+                y += 12
             section = row['section']
             canvas.create_text(CARD_X1 + 2, y, text=section.upper(), anchor='sw',
                                font=SECTION_FONT, fill=CARD_MUTED, tags=('section',))
-            y += SECTION_LEAD
+            y += SECTION_LEAD if first_section else 16
         top, bottom = y, y + CARD_HEIGHT
         ink, tint = BADGE_COLORS.get(section, ('#2B6CD4', '#E7F0FF'))
         item_tags = ('row-' + str(index), row['command'])
+        lines = textwrap.wrap(row['label'], width=34) or [row['label']]
+        if len(lines) > 2:
+            lines = lines[:2]
+            lines[1] = lines[1][:31].rstrip() + '…'
         ids = [canvas.create_polygon(*round_rect_points(CARD_X1 + 2, top + 2, CARD_X2 + 2, bottom + 2, 10),
                                      fill=CARD_SHADOW, outline='', tags=item_tags),
                canvas.create_polygon(*round_rect_points(CARD_X1, top, CARD_X2, bottom, 10),
@@ -223,11 +232,14 @@ def draw_cards(canvas, rows, on_click):
                canvas.create_polygon(*round_rect_points(CARD_X1 + 10, top + 11, CARD_X1 + 34, top + 35, 7),
                                      fill=tint, outline='', tags=item_tags),
                canvas.create_text(CARD_X1 + 22, top + CARD_HEIGHT / 2, text=row['label'][0].upper(),
-                                  font=BUTTON_FONT, fill=ink, tags=item_tags),
-               canvas.create_text(CARD_X1 + 42, top + CARD_HEIGHT / 2, text=row['label'], anchor='w',
-                                  font=('Helvetica', 13), fill=CARD_TEXT, tags=item_tags),
-               canvas.create_text(CARD_X2 - 14, top + CARD_HEIGHT / 2, text='›',
-                                  font=BUTTON_FONT, fill=CARD_MUTED, tags=item_tags)]
+                                  font=BUTTON_FONT, fill=ink, tags=item_tags)]
+        for number, line in enumerate(lines):
+            ids.append(canvas.create_text(CARD_X1 + 42,
+                                          top + CARD_HEIGHT / 2 + (number - (len(lines) - 1) / 2) * 16,
+                                          text=line, anchor='w', font=('Helvetica', 13),
+                                          fill=CARD_TEXT, tags=item_tags))
+        ids.append(canvas.create_text(CARD_X2 - 14, top + CARD_HEIGHT / 2, text='›',
+                                      font=BUTTON_FONT, fill=CARD_MUTED, tags=item_tags))
         tags.setdefault(row['command'], []).extend(ids)
         hits.append((top, bottom, row, ids[1]))
         y = bottom + CARD_GAP
@@ -421,8 +433,11 @@ class Window:
         section = None
         for number, row in enumerate(self.visible_rows):
             if row['section'] != section:
+                first_section = section is None
+                if not first_section:
+                    y += 12
                 section = row['section']
-                y += SECTION_LEAD
+                y += SECTION_LEAD if first_section else 16
             if number == index:
                 return y
             y += CARD_HEIGHT + CARD_GAP
@@ -444,6 +459,7 @@ class Window:
         """Redraw the sidebar from matching rows; an empty result shows the empty state."""
         self.visible_rows = filter_actions(build_action_rows(), text)
         self.selected = 0
+        self.cards_canvas.delete('all')
         draw_cards(self.cards_canvas, self.visible_rows, self.activate_row)
         sync_scrollregion(self.cards_canvas)
         self.cards_canvas.yview_moveto(0.0)

@@ -104,6 +104,8 @@ class FakeCanvasWithItems:
     def __init__(self):
         self.bindings = {}
         self.items = []
+        self.deleted = []
+        self.configured = {}
         self._next_id = 0
 
     def create_polygon(self, *coords, **options):
@@ -122,6 +124,18 @@ class FakeCanvasWithItems:
     def itemconfigure(self, item, **options):
         pass
 
+    def delete(self, *tags):
+        self.deleted.append(tags)
+
+    def bbox(self, *args):
+        return (0, 0, 330, 900)
+
+    def configure(self, **options):
+        self.configured.update(options)
+
+    def yview_moveto(self, *args):
+        pass
+
 
 class FakeOutput:
     def __init__(self):
@@ -138,7 +152,10 @@ class CardCanvasTests(unittest.TestCase):
         frame, canvas, scrollbar = gui.make_cards_scroller(root, 336)
         frame.configure(height=200)
         frame.pack()
+        canvas.configure(height=200)
         root.update_idletasks()
+        if canvas.winfo_height() < 10:
+            self.skipTest('this Tk cannot report a canvas viewport height')
         self.assertGreaterEqual(scrollbar.winfo_reqwidth(), 6)
         canvas.yview_moveto(0.0)
         canvas.event_generate('<MouseWheel>', delta=-1)
@@ -155,6 +172,15 @@ class CardCanvasTests(unittest.TestCase):
         click = canvas.bindings['<Button-1>']
         click(SimpleNamespace(x=10, y=20))
         self.assertEqual(len(calls), 1)
+
+    def test_set_filter_clears_old_cards_before_drawing(self):
+        canvas = FakeCanvasWithItems()
+        window = gui.Window.__new__(gui.Window)
+        window.cards_canvas = canvas
+        window.visible_rows = []
+        window.selected = 0
+        window.set_filter('send')
+        self.assertIn(('all',), canvas.deleted)
 
     def test_toggle_monospace_only_configures_font(self):
         win = object.__new__(gui.Window)

@@ -9,7 +9,9 @@ This is a **manual** checklist. The automated tests prove the command wiring and
 - Tick a row only when the action finishes without a traceback in the output pane and the expected result appears.
 - Open at least one question dialog and one paste dialog: the prompt text and input field must be visible (Tk 8.5 renders them blank on current macOS; the GUI must use Tk 9).
 - The window should stay light and legible even when macOS is in dark mode.
-- Scroll the left bar with the mouse wheel: all 25 actions, including the last "Lists & advanced" button, must be reachable in a short window.
+- The left bar shows rounded action cards. Scroll it with the mouse wheel **over the blank canvas as well as over a card**, and drag the scrollbar thumb: all 25 actions, including the last "Lists & advanced" button, must be reachable in a short window.
+- Type `send` in the search box: only matching cards remain, with no stale cards behind them. Clear the search to get all 25 back; a term with no matches shows "No matching actions".
+- Output starts in a readable proportional font. Toggle **Monospace** to Menlo and back; the text and its scroll position must not change.
 - Dialogs are on the main thread; the action runs on a worker thread. The window should stay responsive while a command runs.
 
 ## The 15 menu actions
