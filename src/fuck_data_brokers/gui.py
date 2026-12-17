@@ -5,15 +5,24 @@ thread, and shows the printed output and prompts in Tk widgets.
 """
 
 import argparse
+import ctypes
 import sys
 import threading
 import webbrowser
 from pathlib import Path
-from tkinter import BooleanVar, Button, StringVar, Tk, Toplevel, messagebox, simpledialog, ttk
+from tkinter import BooleanVar, Button, Canvas, StringVar, Tk, Toplevel, messagebox, simpledialog, ttk
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
 from . import cli, commands, errors, menu, prompts, registry, roster, storage, ui
+
+# A quiet, native-looking palette: system greys with a monospace output pane.
+TITLE_FONT = ('Helvetica', 18, 'bold')
+SECTION_FONT = ('Helvetica', 11, 'bold')
+BUTTON_FONT = ('Helvetica', 12)
+CAPTION_FONT = ('Helvetica', 11)
+MONO_FONT = ('Menlo', 11)
+SIDEBAR_WIDTH = 326
 
 # The sidebar groups match the paged console menu.
 MENU_GROUPS = [('Get started', list(range(0, 4))), ('Manage requests', list(range(4, 8))),
@@ -41,6 +50,80 @@ LABELS = {
     ('auto', 'inbox'): 'Also read replies from my mailbox',
     ('update-list', 'file'): 'Write the new list to', ('update-list', 'files'): 'Registry files to include (one KEY=FILE per line)',
 }
+
+
+class MacAppearance:
+    """The small sequence of Objective-C calls that selects a light appearance."""
+
+    def __init__(self, send, app, class_named):
+        self.send, self.app, self.class_named = send, app, class_named
+
+    def use_light(self):
+        name = self.send(self.class_named('NSString'), 'stringWithUTF8String:', b'NSAppearanceNameAqua')
+        appearance = self.send(self.class_named('NSAppearance'), 'appearanceNamed:', name)
+        self.send(self.app, 'setAppearance:', appearance)
+
+
+def objc_sender(objc):
+    """Wrap objc_msgSend with the argument types ctypes needs on macOS."""
+    def send(receiver, selector, *args):
+        objc.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_void_p] * len(args)
+        return objc.objc_msgSend(receiver, objc.sel_registerName(selector.encode()), *args)
+    return send
+
+
+def force_light_appearance():
+    """Keep this window light and legible even when macOS is in dark mode."""
+    if sys.platform != 'darwin':
+        return False
+    try:
+        objc = ctypes.CDLL('/usr/lib/libobjc.A.dylib')
+        appkit = ctypes.CDLL('/System/Library/Frameworks/AppKit.framework/AppKit')
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.objc_msgSend.restype = ctypes.c_void_p
+
+        app = ctypes.c_void_p.in_dll(appkit, 'NSApp')
+        MacAppearance(objc_sender(objc), app, lambda name: objc.objc_getClass(name.encode())).use_light()
+        return True
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def wheel_steps(event):
+    """Normalise a mouse-wheel event to units, positive when scrolling up."""
+    button = getattr(event, 'num', None)
+    if button in (4, 5):
+        return 1 if button == 4 else -1
+    delta = getattr(event, 'delta', 0)
+    return 1 if delta > 0 else (-1 if delta < 0 else 0)
+
+
+def bind_sidebar_scroll(widget, canvas):
+    """Route platform wheel events to a canvas, returning the shared handler."""
+    def scroll(event):
+        steps = wheel_steps(event)
+        if steps:
+            canvas.yview_scroll(-steps, 'units')
+        return 'break'
+
+    for sequence in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+        widget.bind(sequence, scroll)
+    return scroll
+
+
+def bind_tree_scroll(widget, canvas):
+    """Make a widget and all of its children forward wheel events to the sidebar."""
+    bind_sidebar_scroll(widget, canvas)
+    for child in widget.winfo_children():
+        bind_tree_scroll(child, canvas)
+
+
+def sync_scrollregion(canvas):
+    """Keep the scrollable area in step with the content inside it."""
+    canvas.configure(scrollregion=canvas.bbox('all'))
 
 
 def field_specs(command):
@@ -167,39 +250,80 @@ class Window:
         self.root, self.bus, self.bridge = root, bus, bridge
         self.busy = False
         self.output = None
+        self.sidebar_canvas = None
+        self.sidebar_scroll = None
         self.status = StringVar(value='Ready')
         self.root.title('Fuck Data Brokers')
         self.root.geometry('1120x740')
         self.root.protocol('WM_DELETE_WINDOW', self.close)
 
+    def make_sidebar(self, parent):
+        """A fixed-width sidebar whose content can be reached with the scroll wheel."""
+        outer = ttk.Frame(parent, width=SIDEBAR_WIDTH)
+        outer.pack_propagate(False)
+        self.sidebar_canvas = Canvas(outer, width=SIDEBAR_WIDTH, highlightthickness=0, bd=0, bg='#EFEFF1')
+        self.sidebar_scroll = ttk.Scrollbar(outer, orient='vertical', command=self.sidebar_canvas.yview)
+        inner = ttk.Frame(self.sidebar_canvas, width=SIDEBAR_WIDTH - 16)
+        self.sidebar_canvas.create_window((0, 0), window=inner, anchor='nw')
+        self.sidebar_canvas.configure(yscrollcommand=self.sidebar_scroll.set)
+        self.sidebar_canvas.pack(side='left', fill='y', expand=True)
+        self.sidebar_scroll.pack(side='right', fill='y')
+        inner.bind('<Configure>', lambda event: sync_scrollregion(self.sidebar_canvas))
+        return outer, inner
+
+    def sidebar_section(self, parent, title):
+        ttk.Label(parent, text=title.upper(), font=SECTION_FONT,
+                  foreground='#6E6E73').pack(anchor='w', padx=10, pady=(12, 4))
+        section = ttk.Frame(parent)
+        section.pack(fill='x', padx=6)
+        return section
+
+    def sidebar_button(self, parent, label, command):
+        button = Button(parent, text=label, font=BUTTON_FONT, wraplength=SIDEBAR_WIDTH - 62,
+                        anchor='w', justify='left', bg='#FFFFFF', activebackground='#F2F6FA',
+                        relief='flat', bd=0, highlightthickness=0, padx=10, pady=5,
+                        command=command)
+        button.pack(fill='x', pady=2)
+        return button
+
     def start(self):
-        main = ttk.Frame(self.root)
-        main.pack(fill='both', expand=True, padx=10, pady=10)
-        sidebar = ttk.Frame(main, width=330)
-        sidebar.pack(side='left', fill='y', padx=(0, 10))
-        sidebar.pack_propagate(False)
+        shell = ttk.Frame(self.root, padding=(12, 10, 12, 8))
+        shell.pack(fill='both', expand=True)
+        header = ttk.Frame(shell)
+        header.pack(fill='x', pady=(0, 8))
+        ttk.Label(header, text='Fuck Data Brokers', font=TITLE_FONT).pack(side='left')
+        ttk.Label(header, text='Deletion letters · requests · replies', font=CAPTION_FONT,
+                  foreground='#6E6E73').pack(side='left', padx=(12, 0), pady=(8, 0))
+        ttk.Separator(shell, orient='horizontal').pack(fill='x', pady=(0, 10))
+        main = ttk.Frame(shell)
+        main.pack(fill='both', expand=True)
+
+        sidebar, inner = self.make_sidebar(main)
+        sidebar.pack(side='left', fill='y', padx=(0, 12))
         for title, indices in MENU_GROUPS:
-            group = ttk.LabelFrame(sidebar, text=title, padding=6)
-            group.pack(fill='x', pady=(0, 8))
+            section = self.sidebar_section(inner, title)
             for index in indices:
                 name, label, _ = menu.MENU[index]
-                Button(group, text=label, wraplength=290, anchor='w', justify='left',
-                       command=lambda n=index: self.run_menu_action(n)).pack(fill='x', pady=2)
-        advanced = ttk.LabelFrame(sidebar, text='Lists & advanced', padding=6)
-        advanced.pack(fill='x')
+                self.sidebar_button(section, label, lambda n=index: self.run_menu_action(n))
+        section = self.sidebar_section(inner, 'Lists & advanced')
         for spec in ADVANCED:
-            Button(advanced, text=spec['label'], wraplength=290, anchor='w', justify='left',
-                   command=lambda s=spec: self.open_advanced(s)).pack(fill='x', pady=2)
+            self.sidebar_button(section, spec['label'], lambda s=spec: self.open_advanced(s))
+        bind_tree_scroll(inner, self.sidebar_canvas)
+        sync_scrollregion(self.sidebar_canvas)
 
         right = ttk.Frame(main)
         right.pack(side='left', fill='both', expand=True)
         controls = ttk.Frame(right)
-        controls.pack(fill='x', pady=(0, 6))
-        ttk.Label(controls, textvariable=self.status).pack(side='left')
+        controls.pack(fill='x', pady=(0, 8))
+        ttk.Label(controls, textvariable=self.status, font=CAPTION_FONT,
+                  foreground='#6E6E73').pack(side='left')
         ttk.Button(controls, text='Open send page', command=lambda: self.open_page('send.html')).pack(side='right', padx=3)
         ttk.Button(controls, text='Open forms page', command=lambda: self.open_page('forms.html')).pack(side='right', padx=3)
         ttk.Button(controls, text='Clear output', command=self.clear_output).pack(side='right', padx=3)
-        self.output = ScrolledText(right, wrap='word', height=30)
+        ttk.Separator(right, orient='horizontal').pack(fill='x', pady=(0, 8))
+        self.output = ScrolledText(right, wrap='word', height=28, font=MONO_FONT,
+                                   bg='#FFFFFF', fg='#1D1D1F', insertbackground='#1D1D1F',
+                                   highlightbackground='#D8D8D8', bd=1)
         self.output.configure(state='disabled')
         self.output.pack(fill='both', expand=True)
 
@@ -401,6 +525,7 @@ def main():
     bus = ui.QueueBus()
     bridge = ui.Bridge(bus)
     root = Tk()
+    force_light_appearance()
     install_tk_compat(root.tk)
     app = Window(root, bus, bridge)
     saved = sys.stdout, sys.stderr, sys.stdin

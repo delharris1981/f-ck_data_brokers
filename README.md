@@ -116,7 +116,7 @@ bash scripts/build_app.sh
 
 The build produces `dist/Fuck Data Brokers.app` with Tk bundled inside it. It is not signed or notarized, so macOS may ask you to allow it the first time you open it.
 
-The sidebar has the familiar menu actions plus a **Lists & advanced** section for listing, finding, skipping, adding, checking forms, teaching, sharing, the one-shot routine, and rebuilding the broker list. The last one writes the new list to a file you choose; a built app cannot replace its own bundled list, so rebuild the app to refresh it. Dialogs ask for anything a command would ask in the terminal.
+The sidebar has the familiar menu actions plus a **Lists & advanced** section for listing, finding, skipping, adding, checking forms, teaching, sharing, the one-shot routine, and rebuilding the broker list. It scrolls with the mouse wheel, so every action is reachable in a short window. The window keeps a light, native look even when macOS is in dark mode. The last action writes the new list to a file you choose; a built app cannot replace its own bundled list, so rebuild the app to refresh it. Dialogs ask for anything a command would ask in the terminal.
 
 Before a release, work through [the GUI smoke checklist](docs/gui-smoke-checklist.md) with a throwaway profile — the automated tests cover command wiring, not a live window.
 
