@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import cli, gui, menu, registry
+from fuck_data_brokers import cli, errors, gui, menu, prompts, registry
 
 from .support import FdbCase
 
@@ -74,6 +74,23 @@ class GuiActionTests(FdbCase):
         lock.assert_called_once_with()
         save.assert_called_once()
         self.assertIn('brokers_known', shown.getvalue())
+
+    def test_cancelling_a_dialog_does_not_save_half_changed_state(self):
+        index = next(n for n, item in enumerate(menu.MENU) if item[0] == 'setup')
+
+        class Cancelled:
+            def ask(self, prompt, default=''):
+                raise errors.QuitRequested()
+
+        prompts.set_ui(Cancelled())
+        try:
+            with mock.patch('fuck_data_brokers.storage.save') as save, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(errors.QuitRequested):
+                    gui.dispatch_menu(index)
+        finally:
+            prompts.clear_ui()
+        save.assert_not_called()
 
     def test_dispatch_update_list_does_not_load_state(self):
         with mock.patch('fuck_data_brokers.storage.load', side_effect=AssertionError('no state')), \

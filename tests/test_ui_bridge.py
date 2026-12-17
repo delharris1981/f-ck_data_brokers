@@ -74,9 +74,24 @@ class UiBridgeTests(FdbCase):
                 return 'Hello there\nThis is the reply\n'
         bridge = FakeBridge()
         lines = ui.InputSink(bridge)
-        self.assertEqual([lines.readline() for _ in range(4)], ['Hello there\n', 'This is the reply\n', '', ''])
+        self.assertEqual([lines.readline() for _ in range(3)], ['Hello there\n', 'This is the reply\n', ''])
         self.assertEqual(bridge.calls, 1)
         self.assertFalse(lines.isatty())
+
+    def test_stdin_shim_opens_a_fresh_paste_for_each_reply(self):
+        class FakeBridge:
+            def __init__(self):
+                self.pastes = ['First reply\n.\n', 'Second reply\n.\n']
+                self.calls = 0
+            def read_lines(self):
+                text = self.pastes[self.calls]
+                self.calls += 1
+                return text
+        bridge = FakeBridge()
+        lines = ui.InputSink(bridge)
+        self.assertEqual([lines.readline() for _ in range(3)], ['First reply\n', '.\n', ''])
+        self.assertEqual([lines.readline() for _ in range(3)], ['Second reply\n', '.\n', ''])
+        self.assertEqual(bridge.calls, 2)
 
 
 if __name__ == '__main__':

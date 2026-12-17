@@ -115,7 +115,10 @@ class InputSink:
         if self._lines is None:
             text = self.bridge.read_lines()
             self._lines = iter(text.splitlines(keepends=True))
-        return next(self._lines, '')
+        line = next(self._lines, '')
+        if not line:
+            self._lines = None  # the next reply action opens a fresh paste dialog
+        return line
 
     def isatty(self):
         return False
