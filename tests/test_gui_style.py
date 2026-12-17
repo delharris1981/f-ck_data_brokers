@@ -223,6 +223,29 @@ class CardHelperTests(unittest.TestCase):
         self.assertEqual(gui.output_font(True), ('Menlo', 11))
         self.assertEqual(gui.output_font(False), ('Helvetica', 13))
 
+    def test_long_single_line_labels_wrap_before_the_chevron(self):
+        for label in ('Teach it what a reply phrase meant',
+                      'Read their replies from my mailbox',
+                      'Carry on without the ID they asked'):
+            lines = gui.wrap_card_label(label)
+            self.assertEqual(len(lines), 2)
+            self.assertTrue(all(len(line) <= 30 for line in lines))
+
+    def test_every_card_label_fits_the_space_before_the_chevron(self):
+        try:
+            root = Tk()
+        except Exception:
+            self.skipTest('no Tk display')
+        self.addCleanup(root.destroy)
+        if int(str(root.tk.call('info', 'patchlevel')).split('.')[0]) < 9:
+            self.skipTest('Tk 8.5 cannot measure the card font reliably')
+        from tkinter.font import Font
+        font = Font(root, family='Helvetica', size=13)
+        limit = gui.CARD_X2 - 14 - 8 - (gui.CARD_X1 + 42)
+        for row in gui.build_action_rows():
+            for line in gui.wrap_card_label(row['label']):
+                self.assertLessEqual(font.measure(line), limit, row['label'])
+
 
 if __name__ == '__main__':
     unittest.main()

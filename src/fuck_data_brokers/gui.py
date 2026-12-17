@@ -163,6 +163,15 @@ def filter_actions(rows, query):
     return [row for row in rows if text in (row['label'] + ' ' + row['command']).lower()]
 
 
+def wrap_card_label(label, width=30):
+    """Wrap to two short lines so labels never reach the card's chevron."""
+    lines = textwrap.wrap(label, width=width) or [label]
+    if len(lines) > 2:
+        lines = lines[:2]
+        lines[1] = lines[1][:width - 3].rstrip() + '…'
+    return lines
+
+
 def round_rect_points(x1, y1, x2, y2, radius, steps=4):
     """Coordinates of a rounded rectangle polygon, clockwise from the top right."""
     corners = ((x2 - radius, y1 + radius, -90), (x2 - radius, y2 - radius, 0),
@@ -221,10 +230,7 @@ def draw_cards(canvas, rows, on_click):
         top, bottom = y, y + CARD_HEIGHT
         ink, tint = BADGE_COLORS.get(section, ('#2B6CD4', '#E7F0FF'))
         item_tags = ('row-' + str(index), row['command'])
-        lines = textwrap.wrap(row['label'], width=34) or [row['label']]
-        if len(lines) > 2:
-            lines = lines[:2]
-            lines[1] = lines[1][:31].rstrip() + '…'
+        lines = wrap_card_label(row['label'])
         ids = [canvas.create_polygon(*round_rect_points(CARD_X1 + 2, top + 2, CARD_X2 + 2, bottom + 2, 10),
                                      fill=CARD_SHADOW, outline='', tags=item_tags),
                canvas.create_polygon(*round_rect_points(CARD_X1, top, CARD_X2, bottom, 10),
