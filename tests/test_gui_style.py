@@ -1,7 +1,10 @@
 """Tests for the native-tidy window's scrollable sidebar helpers."""
 
+import os
+import sys
 import unittest
 from types import SimpleNamespace
+from tkinter import Tk
 
 from fuck_data_brokers import gui, menu
 
@@ -95,6 +98,71 @@ class SidebarScrollTests(unittest.TestCase):
         canvas = FakeCanvas()
         gui.sync_scrollregion(canvas)
         self.assertEqual(canvas.configured['scrollregion'], (0, 0, 330, 900))
+
+
+class FakeCanvasWithItems:
+    def __init__(self):
+        self.bindings = {}
+        self.items = []
+        self._next_id = 0
+
+    def create_polygon(self, *coords, **options):
+        self._next_id += 1
+        self.items.append(('polygon', self._next_id, coords, options))
+        return self._next_id
+
+    def create_text(self, x, y, **options):
+        self._next_id += 1
+        self.items.append(('text', self._next_id, (x, y), options))
+        return self._next_id
+
+    def bind(self, sequence, handler):
+        self.bindings[sequence] = handler
+
+    def itemconfigure(self, item, **options):
+        pass
+
+
+class FakeOutput:
+    def __init__(self):
+        self.configured = {}
+
+    def configure(self, **options):
+        self.configured.update(options)
+
+
+class CardCanvasTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get('DISPLAY') or sys.platform == 'darwin', 'needs a display')
+    def test_scroller_has_visible_scrollbar_and_wheel_scrolls_canvas(self):
+        root = Tk()
+        frame, canvas, scrollbar = gui.make_cards_scroller(root, 336)
+        frame.configure(height=200)
+        frame.pack()
+        root.update_idletasks()
+        self.assertGreaterEqual(scrollbar.winfo_reqwidth(), 6)
+        canvas.yview_moveto(0.0)
+        canvas.event_generate('<MouseWheel>', delta=-1)
+        root.update_idletasks()
+        self.assertGreater(canvas.yview()[0], 0.0)
+        root.destroy()
+
+    def test_draw_cards_binds_one_click_per_row(self):
+        canvas = FakeCanvasWithItems()
+        calls = []
+        tags = gui.draw_cards(canvas, gui.build_action_rows()[:2], lambda row: calls.append(row))
+        self.assertEqual(len(tags), 2)
+        self.assertEqual(len(calls), 0)
+        click = canvas.bindings['<Button-1>']
+        click(SimpleNamespace(x=10, y=20))
+        self.assertEqual(len(calls), 1)
+
+    def test_toggle_monospace_only_configures_font(self):
+        win = object.__new__(gui.Window)
+        win.output = FakeOutput()
+        win.monospace = False
+        win.toggle_monospace()
+        self.assertTrue(win.monospace)
+        self.assertEqual(win.output.configured, {'font': ('Menlo', 11)})
 
 
 class CardHelperTests(unittest.TestCase):

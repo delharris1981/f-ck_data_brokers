@@ -11,19 +11,33 @@ import sys
 import threading
 import webbrowser
 from pathlib import Path
-from tkinter import BooleanVar, Button, Canvas, StringVar, Tk, Toplevel, messagebox, simpledialog, ttk
+from tkinter import BooleanVar, Button, Canvas, Scrollbar, StringVar, Tk, Toplevel, messagebox, simpledialog, ttk
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
 from . import cli, commands, errors, menu, prompts, registry, roster, storage, ui
 
 # A quiet, native-looking palette: system greys with a monospace output pane.
-TITLE_FONT = ('Helvetica', 18, 'bold')
-SECTION_FONT = ('Helvetica', 11, 'bold')
+TITLE_FONT = ('Helvetica', 16, 'bold')
+SECTION_FONT = ('Helvetica', 10, 'bold')
 BUTTON_FONT = ('Helvetica', 12)
 CAPTION_FONT = ('Helvetica', 11)
 MONO_FONT = ('Menlo', 11)
-SIDEBAR_WIDTH = 326
+SIDEBAR_WIDTH = 336
+WASH = '#EEF3F9'
+CARD_WHITE = '#FFFFFF'
+CARD_BORDER = '#E6EAF0'
+CARD_TEXT = '#1C1C1E'
+CARD_MUTED = '#7B828C'
+CARD_SHADOW = '#DCE3EC'
+CARD_HOVER = '#F2F6FA'
+BADGE_COLORS = {'Get started': ('#2B6CD4', '#E7F0FF'),
+                'Manage requests': ('#22916B', '#E7F5EF'),
+                'More tools': ('#C4772B', '#FFF1E6'),
+                'Lists & advanced': ('#5C62C9', '#EEF0FF')}
+CARD_X1, CARD_X2 = 8, 328
+CARD_HEIGHT, CARD_GAP, SECTION_LEAD = 46, 6, 10
+SEARCH_PLACEHOLDER = 'Search tools and brokers…'
 
 # The sidebar groups match the paged console menu.
 MENU_GROUPS = [('Get started', list(range(0, 4))), ('Manage requests', list(range(4, 8))),
@@ -172,6 +186,82 @@ def output_font(monospace):
     return ('Menlo', 11) if monospace else ('Helvetica', 13)
 
 
+def make_cards_scroller(parent, width):
+    """A real, draggable vertical scrollbar beside a wheel-aware card canvas."""
+    frame = ttk.Frame(parent, width=width)
+    frame.pack_propagate(False)
+    scrollbar = Scrollbar(frame, orient='vertical', width=8)
+    scrollbar.pack(side='right', fill='y')
+    canvas = Canvas(frame, width=width - 12, highlightthickness=0, bd=0, bg=WASH)
+    canvas.configure(yscrollcommand=scrollbar.set)
+    scrollbar.configure(command=canvas.yview)
+    canvas.pack(side='left', fill='both', expand=True)
+    canvas.configure(scrollregion=(0, 0, width - 12, 2000))
+    bind_sidebar_scroll(canvas, canvas)
+    return frame, canvas, scrollbar
+
+
+def draw_cards(canvas, rows, on_click):
+    """Draw rounded action cards; return the canvas item ids grouped by command."""
+    tags = {}
+    hits = []
+    y = 6
+    section = None
+    for index, row in enumerate(rows):
+        if row['section'] != section:
+            section = row['section']
+            canvas.create_text(CARD_X1 + 2, y, text=section.upper(), anchor='sw',
+                               font=SECTION_FONT, fill=CARD_MUTED, tags=('section',))
+            y += SECTION_LEAD
+        top, bottom = y, y + CARD_HEIGHT
+        ink, tint = BADGE_COLORS.get(section, ('#2B6CD4', '#E7F0FF'))
+        item_tags = ('row-' + str(index), row['command'])
+        ids = [canvas.create_polygon(*round_rect_points(CARD_X1 + 2, top + 2, CARD_X2 + 2, bottom + 2, 10),
+                                     fill=CARD_SHADOW, outline='', tags=item_tags),
+               canvas.create_polygon(*round_rect_points(CARD_X1, top, CARD_X2, bottom, 10),
+                                     fill=CARD_WHITE, outline=CARD_BORDER, tags=item_tags),
+               canvas.create_polygon(*round_rect_points(CARD_X1 + 10, top + 11, CARD_X1 + 34, top + 35, 7),
+                                     fill=tint, outline='', tags=item_tags),
+               canvas.create_text(CARD_X1 + 22, top + CARD_HEIGHT / 2, text=row['label'][0].upper(),
+                                  font=BUTTON_FONT, fill=ink, tags=item_tags),
+               canvas.create_text(CARD_X1 + 42, top + CARD_HEIGHT / 2, text=row['label'], anchor='w',
+                                  font=('Helvetica', 13), fill=CARD_TEXT, tags=item_tags),
+               canvas.create_text(CARD_X2 - 14, top + CARD_HEIGHT / 2, text='›',
+                                  font=BUTTON_FONT, fill=CARD_MUTED, tags=item_tags)]
+        tags.setdefault(row['command'], []).extend(ids)
+        hits.append((top, bottom, row, ids[1]))
+        y = bottom + CARD_GAP
+    if not rows:
+        canvas.create_text(CARD_X1 + 8, 16, text='No matching actions', anchor='w',
+                           font=CAPTION_FONT, fill=CARD_MUTED, tags=('empty',))
+
+    def locate(event):
+        pointer = getattr(event, 'y', -1)
+        for top, bottom, row, card in hits:
+            if top <= pointer <= bottom:
+                return row, card
+        return None, None
+
+    def click(event):
+        row, _ = locate(event)
+        if row is not None:
+            on_click(row)
+
+    def hover(event):
+        _, card = locate(event)
+        if card is not None and hasattr(canvas, 'itemconfigure'):
+            canvas.itemconfigure(card, fill=CARD_HOVER)
+
+    def leave(event):
+        for _, _, _, card in hits:
+            if hasattr(canvas, 'itemconfigure'):
+                canvas.itemconfigure(card, fill=CARD_WHITE)
+
+    for sequence in ('<Button-1>', '<Enter>', '<Leave>'):
+        canvas.bind(sequence, {'<Button-1>': click, '<Enter>': hover, '<Leave>': leave}[sequence])
+    return tags
+
+
 def field_specs(command):
     """Derive the form fields from the CLI options, so the two cannot drift apart."""
     entry = next(item for item in cli.COMMANDS if item[0] == command)
@@ -296,80 +386,136 @@ class Window:
         self.root, self.bus, self.bridge = root, bus, bridge
         self.busy = False
         self.output = None
-        self.sidebar_canvas = None
-        self.sidebar_scroll = None
+        self.cards_canvas = None
+        self.cards_scrollbar = None
+        self.search = None
+        self.mono_button = None
+        self.rows = build_action_rows()
+        self.visible_rows = list(self.rows)
+        self.selected = 0
+        self.monospace = False
         self.status = StringVar(value='Ready')
         self.root.title('Fuck Data Brokers')
         self.root.geometry('1120x740')
+        self.root.configure(bg=WASH)
         self.root.protocol('WM_DELETE_WINDOW', self.close)
 
-    def make_sidebar(self, parent):
-        """A fixed-width sidebar whose content can be reached with the scroll wheel."""
-        outer = ttk.Frame(parent, width=SIDEBAR_WIDTH)
-        outer.pack_propagate(False)
-        self.sidebar_canvas = Canvas(outer, width=SIDEBAR_WIDTH, highlightthickness=0, bd=0, bg='#EFEFF1')
-        self.sidebar_scroll = ttk.Scrollbar(outer, orient='vertical', command=self.sidebar_canvas.yview)
-        inner = ttk.Frame(self.sidebar_canvas, width=SIDEBAR_WIDTH - 16)
-        self.sidebar_canvas.create_window((0, 0), window=inner, anchor='nw')
-        self.sidebar_canvas.configure(yscrollcommand=self.sidebar_scroll.set)
-        self.sidebar_canvas.pack(side='left', fill='y', expand=True)
-        self.sidebar_scroll.pack(side='right', fill='y')
-        inner.bind('<Configure>', lambda event: sync_scrollregion(self.sidebar_canvas))
-        return outer, inner
+    def search_text(self):
+        """Treat the placeholder as an empty query."""
+        if self.search is None:
+            return ''
+        value = self.search.get()
+        return '' if value == SEARCH_PLACEHOLDER else value
 
-    def sidebar_section(self, parent, title):
-        ttk.Label(parent, text=title.upper(), font=SECTION_FONT,
-                  foreground='#6E6E73').pack(anchor='w', padx=10, pady=(12, 4))
-        section = ttk.Frame(parent)
-        section.pack(fill='x', padx=6)
-        return section
+    def clear_placeholder(self):
+        if self.search.get() == SEARCH_PLACEHOLDER:
+            self.search.delete('0', 'end')
 
-    def sidebar_button(self, parent, label, command):
-        button = Button(parent, text=label, font=BUTTON_FONT, wraplength=SIDEBAR_WIDTH - 62,
-                        anchor='w', justify='left', bg='#FFFFFF', activebackground='#F2F6FA',
-                        relief='flat', bd=0, highlightthickness=0, padx=10, pady=5,
-                        command=command)
-        button.pack(fill='x', pady=2)
-        return button
+    def restore_placeholder(self):
+        if not self.search.get().strip():
+            self.search.insert(0, SEARCH_PLACEHOLDER)
+
+    def row_top(self, index):
+        """Y coordinate of a visible card, used for the keyboard focus ring."""
+        y = 6
+        section = None
+        for number, row in enumerate(self.visible_rows):
+            if row['section'] != section:
+                section = row['section']
+                y += SECTION_LEAD
+            if number == index:
+                return y
+            y += CARD_HEIGHT + CARD_GAP
+        return None
+
+    def highlight_selected(self):
+        canvas = self.cards_canvas
+        if canvas is None:
+            return
+        canvas.delete('focus')
+        top = self.row_top(self.selected)
+        if top is None:
+            return
+        canvas.create_polygon(*round_rect_points(CARD_X1 - 2, top - 2, CARD_X2 + 2,
+                                                  top + CARD_HEIGHT + 2, 12),
+                              fill='', outline='#2B6CD4', width=2, tags=('focus',))
+
+    def set_filter(self, text):
+        """Redraw the sidebar from matching rows; an empty result shows the empty state."""
+        self.visible_rows = filter_actions(build_action_rows(), text)
+        self.selected = 0
+        draw_cards(self.cards_canvas, self.visible_rows, self.activate_row)
+        sync_scrollregion(self.cards_canvas)
+        self.cards_canvas.yview_moveto(0.0)
+        self.highlight_selected()
+
+    def activate_row(self, row):
+        if row['kind'] == 'menu':
+            self.run_menu_action(row['payload'])
+        else:
+            self.open_advanced(row['payload'])
+
+    def toggle_monospace(self):
+        """Change only the output font, leaving the text and its scroll position alone."""
+        self.monospace = not self.monospace
+        self.output.configure(font=output_font(self.monospace))
+        button = getattr(self, 'mono_button', None)
+        if button is not None:
+            button.configure(text='Monospace: ' + ('on' if self.monospace else 'off'))
+
+    def select_relative(self, delta):
+        if not self.visible_rows:
+            return
+        self.selected = next_index(self.selected, delta, len(self.visible_rows))
+        self.highlight_selected()
+
+    def activate_selected(self):
+        if self.visible_rows:
+            self.activate_row(self.visible_rows[self.selected])
 
     def start(self):
-        shell = ttk.Frame(self.root, padding=(12, 10, 12, 8))
+        shell = ttk.Frame(self.root, padding=(14, 12, 14, 10))
         shell.pack(fill='both', expand=True)
         header = ttk.Frame(shell)
         header.pack(fill='x', pady=(0, 8))
         ttk.Label(header, text='Fuck Data Brokers', font=TITLE_FONT).pack(side='left')
         ttk.Label(header, text='Deletion letters · requests · replies', font=CAPTION_FONT,
-                  foreground='#6E6E73').pack(side='left', padx=(12, 0), pady=(8, 0))
+                  foreground=CARD_MUTED).pack(side='left', padx=(12, 0), pady=(6, 0))
         ttk.Separator(shell, orient='horizontal').pack(fill='x', pady=(0, 10))
         main = ttk.Frame(shell)
         main.pack(fill='both', expand=True)
 
-        sidebar, inner = self.make_sidebar(main)
-        sidebar.pack(side='left', fill='y', padx=(0, 12))
-        for title, indices in MENU_GROUPS:
-            section = self.sidebar_section(inner, title)
-            for index in indices:
-                name, label, _ = menu.MENU[index]
-                self.sidebar_button(section, label, lambda n=index: self.run_menu_action(n))
-        section = self.sidebar_section(inner, 'Lists & advanced')
-        for spec in ADVANCED:
-            self.sidebar_button(section, spec['label'], lambda s=spec: self.open_advanced(s))
-        bind_tree_scroll(inner, self.sidebar_canvas)
-        sync_scrollregion(self.sidebar_canvas)
+        left = ttk.Frame(main, width=SIDEBAR_WIDTH)
+        left.pack(side='left', fill='y', padx=(0, 14))
+        left.pack_propagate(False)
+        self.search = ttk.Entry(left, font=CAPTION_FONT)
+        self.search.insert(0, SEARCH_PLACEHOLDER)
+        self.search.pack(fill='x', pady=(0, 8), ipady=3)
+        self.search.bind('<KeyRelease>', lambda event: self.set_filter(self.search_text()))
+        self.search.bind('<FocusIn>', lambda event: self.clear_placeholder())
+        self.search.bind('<FocusOut>', lambda event: self.restore_placeholder())
+        frame, self.cards_canvas, self.cards_scrollbar = make_cards_scroller(left, SIDEBAR_WIDTH)
+        frame.pack(fill='both', expand=True)
+        self.cards_canvas.bind('<Up>', lambda event: self.select_relative(-1))
+        self.cards_canvas.bind('<Down>', lambda event: self.select_relative(1))
+        self.cards_canvas.bind('<Return>', lambda event: self.activate_selected())
+        self.set_filter('')
 
         right = ttk.Frame(main)
         right.pack(side='left', fill='both', expand=True)
         controls = ttk.Frame(right)
         controls.pack(fill='x', pady=(0, 8))
         ttk.Label(controls, textvariable=self.status, font=CAPTION_FONT,
-                  foreground='#6E6E73').pack(side='left')
+                  foreground=CARD_MUTED).pack(side='left')
+        self.mono_button = ttk.Button(controls, text='Monospace: off', command=self.toggle_monospace)
+        self.mono_button.pack(side='right', padx=3)
         ttk.Button(controls, text='Open send page', command=lambda: self.open_page('send.html')).pack(side='right', padx=3)
         ttk.Button(controls, text='Open forms page', command=lambda: self.open_page('forms.html')).pack(side='right', padx=3)
         ttk.Button(controls, text='Clear output', command=self.clear_output).pack(side='right', padx=3)
         ttk.Separator(right, orient='horizontal').pack(fill='x', pady=(0, 8))
-        self.output = ScrolledText(right, wrap='word', height=28, font=MONO_FONT,
-                                   bg='#FFFFFF', fg='#1D1D1F', insertbackground='#1D1D1F',
-                                   highlightbackground='#D8D8D8', bd=1)
+        self.output = ScrolledText(right, wrap='word', height=28, font=output_font(False),
+                                   spacing1=3, spacing3=3, bg=CARD_WHITE, fg=CARD_TEXT,
+                                   insertbackground=CARD_TEXT, highlightbackground=CARD_BORDER, bd=1)
         self.output.configure(state='disabled')
         self.output.pack(fill='both', expand=True)
 
