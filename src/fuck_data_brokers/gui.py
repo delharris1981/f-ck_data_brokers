@@ -387,10 +387,21 @@ class Window:
         self.root.destroy()
 
 
+def install_tk_compat(interpreter):
+    """Keep standard dialogs working when Tk has dropped the old Mac window-style command.
+
+    Tk 9 removed ::tk::unsupported::MacWindowStyle, which simpledialog still calls on macOS.
+    A no-op command is enough: the dialogs work as ordinary windows.
+    """
+    if not interpreter.call('info', 'commands', '::tk::unsupported::MacWindowStyle'):
+        interpreter.createcommand('::tk::unsupported::MacWindowStyle', lambda *args: '')
+
+
 def main():
     bus = ui.QueueBus()
     bridge = ui.Bridge(bus)
     root = Tk()
+    install_tk_compat(root.tk)
     app = Window(root, bus, bridge)
     saved = sys.stdout, sys.stderr, sys.stdin
     prompts.set_ui(bridge)

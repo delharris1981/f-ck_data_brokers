@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
-# Build dist/"Fuck Data Brokers.app" from the source tree. No icon, no signing, no notarization.
+# Build dist/"Fuck Data Brokers.app" from the source tree. Unsigned and unnotarized.
+# The GUI needs Tk 9 (Homebrew Python 3.13); the system Python's Tk 8.5 cannot draw
+# labels or text widgets on current macOS.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-PYINSTALLER="${PYINSTALLER:-}"
-if [ -z "$PYINSTALLER" ]; then
-    if [ -x "$HOME/Library/Python/3.9/bin/pyinstaller" ]; then
-        PYINSTALLER="$HOME/Library/Python/3.9/bin/pyinstaller"
-    else
-        PYINSTALLER="$(command -v pyinstaller || true)"
-    fi
-fi
-if [ -z "$PYINSTALLER" ] || [ ! -x "$PYINSTALLER" ]; then
-    echo "PyInstaller is not installed. Install it with: python3 -m pip install pyinstaller" >&2
+VENV_PYTHON=".venv/bin/python"
+if [ -n "${PYINSTALLER:-}" ]; then
+    RUNNER=("$PYINSTALLER")
+elif [ -x "$VENV_PYTHON" ]; then
+    RUNNER=("$VENV_PYTHON" -m PyInstaller)
+elif [ -n "${PYTHON:-}" ] && "$PYTHON" -c 'import PyInstaller' >/dev/null 2>&1; then
+    RUNNER=("$PYTHON" -m PyInstaller)
+else
+    echo "Build environment is missing. Create it with:" >&2
+    echo "  /opt/homebrew/opt/python@3.13/bin/python3.13 -m venv .venv" >&2
+    echo "  .venv/bin/python -m pip install pyinstaller" >&2
     exit 1
 fi
 
-"$PYINSTALLER" --noconfirm --clean --distpath dist --workpath build fuck_data_brokers.spec
+"${RUNNER[@]}" --noconfirm --clean --distpath dist --workpath build fuck_data_brokers.spec
 
 APP="dist/Fuck Data Brokers.app"
 if [ -d "$APP" ]; then

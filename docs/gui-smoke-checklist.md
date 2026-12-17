@@ -5,8 +5,9 @@ This is a **manual** checklist. The automated tests prove the command wiring and
 ## Before you start
 
 - Use a throwaway profile so nothing real is touched: set `FDB_HOME` to an empty temporary folder, or use a test machine.
-- Run either `PYTHONPATH=src python3 scripts/gui_launcher.py` from the repo root, or the built `dist/Fuck Data Brokers.app`.
+- Run either `PYTHONPATH=src .venv/bin/python scripts/gui_launcher.py` from the repo root (the venv has Tk 9), or the built `dist/Fuck Data Brokers.app`.
 - Tick a row only when the action finishes without a traceback in the output pane and the expected result appears.
+- Open at least one question dialog and one paste dialog: the prompt text and input field must be visible (Tk 8.5 renders them blank on current macOS; the GUI must use Tk 9).
 - Dialogs are on the main thread; the action runs on a worker thread. The window should stay responsive while a command runs.
 
 ## The 15 menu actions
