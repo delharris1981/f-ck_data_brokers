@@ -90,6 +90,28 @@ pip install fuck-data-brokers
 
 Then type `fuck-data-brokers` wherever this page says `python fuck_data_brokers.py`. Update with `pip install -U fuck-data-brokers`.
 
+## Desktop app (macOS)
+
+There is a window-based front end for the same tool. It runs the same commands as the menu — all of them except `mcp`, which is a server for AI tools and needs a terminal. No new dependencies: it uses the Tkinter that ships with Python.
+
+Run it from a checkout:
+
+```
+PYTHONPATH=src python3 scripts/gui_launcher.py
+```
+
+Or build a standalone app:
+
+```
+bash scripts/build_app.sh
+```
+
+That needs [PyInstaller](https://pyinstaller.org/) installed **only at build time** and produces `dist/Fuck Data Brokers.app`. It is not signed or notarized, so macOS may ask you to allow it the first time you open it.
+
+The sidebar has the familiar menu actions plus a **Lists & advanced** section for listing, finding, skipping, adding, checking forms, teaching, sharing, the one-shot routine, and rebuilding the broker list. The last one writes the new list to a file you choose; a built app cannot replace its own bundled list, so rebuild the app to refresh it. Dialogs ask for anything a command would ask in the terminal.
+
+Before a release, work through [the GUI smoke checklist](docs/gui-smoke-checklist.md) with a throwaway profile — the automated tests cover command wiring, not a live window.
+
 ## Sending the letters, for free
 
 You do not need to pay for an email service. Pick whichever is easier.
